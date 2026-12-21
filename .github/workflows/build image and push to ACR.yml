@@ -1,0 +1,87 @@
+
+name: Employee API CI-CD
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+
+  # JOB 1: Build Java Application
+  build:
+    name: Build Java Application
+    runs-on: ubuntu-latest
+
+    steps:
+
+      # Step 1: Download source code from GitHub repository
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      # Step 2: Install and configure Java 21
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: employee-api/pom.xml
+
+      # Step 3: Verify Java installation
+      - name: Verify Java version
+        run: java -version
+
+      # Step 4: Give execution permission to Maven Wrapper
+      - name: Give permission to Maven Wrapper
+        working-directory: employee-api
+        run: chmod +x mvnw
+
+      # Step 5: Verify Maven installation using Wrapper
+      - name: Verify Maven Wrapper
+        working-directory: employee-api
+        run: ./mvnw -version
+
+      # Step 6: Compile Java source code
+      - name: Compile Java Application
+        working-directory: employee-api
+        run: ./mvnw -B clean compile
+
+      # Step 7: Execute unit tests
+      - name: Run Unit Tests
+        working-directory: employee-api
+        run: ./mvnw -B test
+
+      # Step 8: Package Java application into JAR
+      - name: Package Java Application
+        working-directory: employee-api
+        run: ./mvnw -B package -DskipTests
+
+      # Step 9: Verify generated JAR file
+      - name: Verify JAR file
+        working-directory: employee-api
+        run: ls -lh target/*.jar
+
+      # Step 10: Upload JAR to GitHub Actions Artifact Storage
+      - name: Upload JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: employee-api-jar
+          path: employee-api/target/*.jar
+          if-no-files-found: error
+          retention-days: 7
+
+      # Step 11: Confirm artifact upload step completed
+      - name: Confirm Artifact Upload
+        run: |
+          echo "================================"
+          echo "JAR ARTIFACT UPLOAD STEP COMPLETED"
+          echo "Artifact Name: employee-api-jar"
+          echo "================================"

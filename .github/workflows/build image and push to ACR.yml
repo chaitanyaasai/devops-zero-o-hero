@@ -1,10 +1,11 @@
-name: Employee API - Manage GitHub Actions Artifact Storage
+
+name: Employee API - CI Pipeline
 
 on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Select environment'
+        description: 'Select target environment'
         required: true
         type: choice
         options:
@@ -13,7 +14,7 @@ on:
           - production
 
       app_version:
-        description: 'Enter application version'
+        description: 'Enter application release version'
         required: true
         type: string
         default: '1.0.0'
@@ -23,18 +24,21 @@ permissions:
 
 jobs:
 
-  # JOB 1: Build Java Application
+  # JOB 1: Build Java Application and Upload JAR
   build:
     name: Build Java Application
     runs-on: ubuntu-latest
 
     steps:
 
-      # Step 1: Download source code from GitHub repository
       - name: Checkout source code
         uses: actions/checkout@v4
 
-      # Step 2: Install and configure Java 21
+      - name: Display Workflow Inputs
+        run: |
+          echo "Environment: ${{ inputs.environment }}"
+          echo "Application Version: ${{ inputs.app_version }}"
+
       - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
@@ -43,41 +47,34 @@ jobs:
           cache: maven
           cache-dependency-path: employee-api/pom.xml
 
-      # Step 3: Verify Java installation
       - name: Verify Java version
         run: java -version
 
-      # Step 4: Give execution permission to Maven Wrapper
       - name: Give permission to Maven Wrapper
         working-directory: employee-api
         run: chmod +x mvnw
 
-      # Step 5: Verify Maven installation using Wrapper
       - name: Verify Maven Wrapper
         working-directory: employee-api
         run: ./mvnw -version
 
-      # Step 6: Compile Java source code
       - name: Compile Java Application
         working-directory: employee-api
         run: ./mvnw -B clean compile
 
-      # Step 7: Execute unit tests
       - name: Run Unit Tests
         working-directory: employee-api
         run: ./mvnw -B test
 
-      # Step 8: Package Java application into JAR
       - name: Package Java Application
         working-directory: employee-api
         run: ./mvnw -B package -DskipTests
 
-      # Step 9: Verify generated JAR file
-      - name: Verify JAR file
+      - name: Verify Generated JAR
         working-directory: employee-api
         run: ls -lh target/*.jar
 
-      # Step 10: Upload JAR to GitHub Actions Artifact Storage
+      # Upload JAR to GitHub Actions Artifact Storage
       - name: Upload JAR Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -86,10 +83,68 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # Step 11: Confirm artifact upload step completed
       - name: Confirm Artifact Upload
         run: |
           echo "================================"
-          echo "JAR ARTIFACT UPLOAD STEP COMPLETED"
+          echo "JAR ARTIFACT UPLOAD COMPLETED"
           echo "Artifact Name: employee-api-jar"
           echo "================================"
+
+
+  # JOB 2: Download JAR Artifact
+  download:
+    name: Download JAR Artifact
+    runs-on: ubuntu-latest
+
+    # Job 1 must complete successfully before Job 2 starts
+    needs: build
+
+    steps:
+
+      # Download the JAR uploaded by Job 1
+      - name: Download JAR Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: employee-api-jar
+          path: downloaded-artifact
+
+      # Display runner working directory
+      - name: Check Current Directory
+        run: |
+          echo "Current working directory:"
+          pwd
+
+      # List downloaded files
+      - name: List Downloaded Files
+        run: |
+          echo "================================"
+          echo "DOWNLOADED ARTIFACT FILES"
+          echo "================================"
+          ls -lah downloaded-artifact/
+
+      # Find the actual JAR file location
+      - name: Find JAR File Location
+        run: |
+          echo "================================"
+          echo "JAR FILE LOCATION"
+          echo "================================"
+          find downloaded-artifact/ -type f -name "*.jar"
+
+      # Verify JAR file type and size
+      - name: Verify Downloaded JAR
+        run: |
+          JAR_FILE=$(find downloaded-artifact/ -type f -name "*.jar" | head -n 1)
+
+          if [ -z "$JAR_FILE" ]; then
+            echo "ERROR: JAR file not found!"
+            exit 1
+          fi
+
+          echo "JAR file found: $JAR_FILE"
+
+          echo "File type:"
+          file "$JAR_FILE"
+
+          echo "File size:"
+          du -h "$JAR_FILE"
+          echo "JAR verification completed successfully!"

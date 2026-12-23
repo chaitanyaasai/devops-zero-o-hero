@@ -31,7 +31,6 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-
       - name: Checkout source code
         uses: actions/checkout@v4
 
@@ -84,11 +83,7 @@ jobs:
           retention-days: 7
 
       - name: Confirm Artifact Upload
-        run: |
-          echo "================================"
-          echo "JAR ARTIFACT UPLOAD COMPLETED"
-          echo "Artifact Name: employee-api-jar"
-          echo "================================"
+        run: echo "JAR ARTIFACT UPLOAD COMPLETED"
 
 
   # JOB 2: Download JAR, Build Docker Image and Push to ACR
@@ -101,10 +96,11 @@ jobs:
     env:
       ACR_NAME: ${{ vars.ACR_NAME }}
       ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+      ACR_RESOURCE_GROUP: rg-employee-api-devops
+      EXPECTED_SUBSCRIPTION_ID: a9a9a2a7-7a1b-4f03-bf22-b394f5da9650
       IMAGE_TAG: ${{ inputs.app_version }}
 
     steps:
-
       - name: Checkout source code
         uses: actions/checkout@v4
 
@@ -115,11 +111,9 @@ jobs:
           path: employee-api/target
 
       - name: Verify Downloaded JAR
-        run: |
-          echo "Downloaded JAR:"
-          ls -lh employee-api/target/*.jar
+        run: ls -lh employee-api/target/*.jar
 
-      # Authenticate to Azure using GitHub OIDC
+      # Azure OIDC Authentication
       - name: Azure Login using OIDC
         uses: azure/login@v2
         with:
@@ -127,22 +121,36 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # Verify subscription and ACR resource
-      - name: Verify Azure Subscription and ACR
+      # Verify Azure subscription
+      - name: Verify Azure Subscription
         run: |
           echo "===== ACTIVE AZURE SUBSCRIPTION ====="
-          az account show --query "{Name:name, SubscriptionId:id}" -o table
 
-          echo "===== SEARCHING FOR ACR ====="
-          az acr list --query "[].{Name:name, LoginServer:loginServer, ResourceGroup:resourceGroup}" -o table
+          az account show \
+            --query "{Name:name, SubscriptionId:id}" \
+            -o table
 
-          echo "===== CHECKING OUR ACR ====="
+          CURRENT_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+
+          if [ "$CURRENT_SUBSCRIPTION_ID" != "$EXPECTED_SUBSCRIPTION_ID" ]; then
+            echo "ERROR: Azure subscription mismatch!"
+            exit 1
+          fi
+
+          echo "Correct subscription selected."
+
+      # Verify ACR resource
+      - name: Verify ACR Resource
+        run: |
+          echo "===== VERIFYING ACR ====="
+
           az acr show \
             --name "$ACR_NAME" \
+            --resource-group "$ACR_RESOURCE_GROUP" \
             --query "{Name:name, LoginServer:loginServer, ResourceGroup:resourceGroup}" \
             -o table
 
-      # Login Docker to Azure Container Registry
+      # Authenticate Docker with ACR
       - name: Login to Azure Container Registry
         run: az acr login --name "$ACR_NAME"
 
@@ -160,7 +168,8 @@ jobs:
 
       # Push Docker image to ACR
       - name: Push Docker Image to ACR
-        run: docker push "$ACR_LOGIN_SERVER/employee-api:$IMAGE_TAG"
+        run: |
+          docker push "$ACR_LOGIN_SERVER/employee-api:$IMAGE_TAG"
 
       - name: Confirm ACR Push
         run: |
